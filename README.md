@@ -4,6 +4,10 @@
 
 Carissa Oandasan · M1534229 · AI and Intelligent Management · Track D + A
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/oandasancarissa-blip/machine-failure-prediction/blob/main/M1534229-Working-Prototype.ipynb)
+
+**Repository:** https://github.com/oandasancarissa-blip/machine-failure-prediction
+
 ---
 
 ## 1. Overview
@@ -27,7 +31,7 @@ The data is public and synthetic, so no company or personal data is used.
 
 ## 3. How to run
 
-1. Open `M1534229-Working-Prototype.ipynb` in Google Colab.
+1. Click the **Open In Colab** button at the top of this page (or open `M1534229-Working-Prototype.ipynb` in Google Colab).
 2. Click **Runtime → Run all** (on iPad: **☰ → Runtime → Run all**). If a warning appears, click **Run anyway**.
 3. Wait about 2–3 minutes. Every step prints its results.
 
