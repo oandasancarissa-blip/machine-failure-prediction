@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Machine failure monitor</title>
+<meta name="claude:search" content="A working predictive maintenance tool. Enter five sensor readings and a Random Forest gives a failure probability, an alarm, review or normal decision, and SHAP reasons. It also checks a CSV of many machines, tests for drift, sets the alarm level by cost and logs the engineer's decisions. Aluminium grey instrument look with an orange pointer.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#0c0d0e,#f1f2f3);--mut:light-dark(#50545a,#a9adb3);--line:light-dark(#b9bcc1,#3b3e43);--pan:light-dark(#f7f7f8,#1f2124);--or:#ff4f00;--ort:light-dark(#b83800,#ff8a55);--mid:light-dark(#c4c7cb,#4a4e54)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(26px,4vw,56px) max(5vw,16px)}.in{max-width:1240px;margin:auto}
+h1,h2{font-weight:500;line-height:1.08;margin:0;letter-spacing:-.02em}h1{font-size:clamp(22px,3vw,30px)}h2{font-size:clamp(26px,4vw,38px)}h3{font-size:17px;font-weight:600;margin:0 0 10px}
+p{margin:8px 0;max-width:68ch}.m{color:var(--mut);font-size:14px}
+button,.btn{font:500 15px Geist,system-ui,sans-serif;min-height:44px;padding:8px 16px;border:1px solid var(--ink);border-radius:4px;background:transparent;color:inherit;cursor:pointer;display:inline-flex;align-items:center}
+button.p{background:var(--ink);color:var(--bg)}:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+input[type=number]{font:500 16px Geist,system-ui,sans-serif;height:44px;width:100%;padding:0 8px;border:1px solid var(--line);border-radius:4px;background:var(--pan);color:var(--ink)}
+input[type=range]{accent-color:var(--or);width:100%;height:44px;margin:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:clamp(24px,4vw,56px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#read{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:baseline;margin-top:22px}#pv{font-size:clamp(72px,15vw,168px);font-weight:500;line-height:.95;letter-spacing:-.05em;font-variant-numeric:tabular-nums}#dec{font-size:clamp(26px,4.5vw,48px);font-weight:500;line-height:1.05}
+#why{flex-basis:100%;margin:6px 0 0}
+#scale{position:relative;height:92px;margin:22px 0 6px}#zones{position:absolute;inset:26px 0 30px;display:flex;background:var(--mid)}#zones i{height:100%}#ptr{position:absolute;top:10px;bottom:18px;width:4px;margin-left:-2px;background:var(--or);transition:left .25s}
+#ptr::before{content:"";position:absolute;top:-6px;left:-7px;border:9px solid transparent;border-top-color:var(--or)}
+#lab span{position:absolute;bottom:0;font-size:13px;color:var(--mut);transform:translateX(-50%)}#lab span:first-child{transform:none}#lab span:last-child{transform:translateX(-100%)}
+.sen{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:0 14px;align-items:center;border-top:1px solid var(--line);padding:8px 0}.sen label{font-weight:500}.sen small{color:var(--mut);font-size:13px;display:block;font-weight:400}.sen.bad small{color:var(--ort);font-weight:600}.sen input[type=range]{grid-column:1/-1;height:32px}
+.sh{display:grid;grid-template-columns:128px minmax(0,1fr) 52px;gap:10px;align-items:center;height:38px;font-size:15px}.sh div{position:relative;height:20px;background:linear-gradient(var(--line),var(--line)) 50%/1px 100% no-repeat}.sh i{position:absolute;top:0;bottom:0}.sh b{font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
+</style>
+<section class="band"><div class="in">
+<h1>Machine failure monitor</h1><p class="m" id="tag" style="margin:4px 0 0">Demo model trained on simulated machines. Not for real maintenance decisions.</p>
+<div id="read"><div id="pv">…</div><div id="dec" aria-live="polite">Loading model</div><p id="why"></p></div>
+<div id="scale" aria-hidden="true"><div id="zones"></div><div id="lab"></div><div id="ptr"></div></div>
+<div class="row" id="pre" style="margin:14px 0 26px"><span class="m">Try a machine:</span></div>
+<div class="two"><div><h3>Sensor readings</h3><div id="sens"></div></div>
+<div><h3>What moved the risk (SHAP)</h3><p class="m">Right, orange: raised the risk. Left, black or white: lowered it.</p><div id="shap"></div>
+<h3 style="margin-top:26px">Engineer's decision</h3><p class="m">The system advises. The engineer decides, and the decision goes in the log below.</p>
+<div class="row"><button class="p" data-d="Inspect">Inspect machine</button><button data-d="Keep running">Keep running</button></div><p id="saved" class="m" aria-live="polite"></p></div></div>
+</div></section>
+
+<style>
+#batch{background:#0c0d0e;color:#f1f2f3;--ink:#f1f2f3;--bg:#0c0d0e;--mut:#a9adb3;--line:#3b3e43;--ort:#ff8a55}
+.fig{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:16px;margin:24px 0}.fig b{display:block;font-size:clamp(34px,5vw,52px);font-weight:500;line-height:1.05;letter-spacing:-.03em}.fig span{color:var(--mut);font-size:14px}.fig .o b{color:var(--or)}
+.scroll{overflow:auto;max-height:440px}table{border-collapse:collapse;width:100%;font-size:15px}th{text-align:left;font-weight:500;color:var(--mut);position:sticky;top:0;background:var(--bg)}td,th{padding:7px 8px 7px 0;border-bottom:1px solid var(--line)}td button{min-height:44px;padding:4px 10px;border-color:var(--line)}
+#file{position:absolute;opacity:0;width:1px;height:1px}#file:focus-visible+label{outline:3px solid var(--or)}
+</style>
+<section class="band" id="batch"><div class="in">
+<h2>Check many machines at once</h2>
+<p>Choose a CSV with the five sensor columns. The AI4I 2020 column names work as they are. If the file has a “Machine failure” column, the results are scored too.</p>
+<div class="row"><input type="file" id="file" accept=".csv,text/csv"><label for="file" class="btn">Choose CSV</label><button id="samp">Use sample of 80</button></div>
+<p id="bmsg" aria-live="polite"></p><div class="fig" id="bfig"></div><div class="scroll"><table><thead><tr><th>Machine</th><th>Risk</th><th>Decision</th><th></th></tr></thead><tbody id="btab"></tbody></table></div><p id="bmore" class="m"></p>
+</div></section>
+
+<style>
+#bars{display:flex;align-items:flex-end;gap:3px;height:230px;border-bottom:1px solid var(--ink);margin-top:14px}#bars i{flex:1;background:var(--mid)}#bars i.c{background:var(--or)}#bars i.lo{background:var(--ink)}
+.ax{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}.f{display:block;margin:0 0 14px;font-weight:500}
+</style>
+<section class="band"><div class="in"><h2>Set the alarm level by cost</h2>
+<div class="two" style="margin-top:20px"><div><p style="margin-top:0">Total cost on 1,500 validation machines at each alarm level. Orange is the level in use; black or white is the cheapest.</p><div id="bars" role="img"></div><div class="ax"><span>0.05</span><span>Alarm level</span><span>0.95</span></div></div>
+<div><label class="f" for="tau">Alarm level τ: <span id="tv">0.15</span><input type="range" id="tau" min="0.05" max="0.95" step="0.05" value="0.15"></label>
+<label class="f" for="cfn">Cost of a missed failure (NT$)<input type="number" id="cfn" min="0" step="1000" value="110000"></label>
+<label class="f" for="cfp">Cost of a false alarm (NT$)<input type="number" id="cfp" min="0" step="500" value="5500"></label>
+<p id="cmsg" aria-live="polite"></p><div class="row"><button class="p" id="best">Use cheapest level</button><button id="proj">Back to 0.15</button></div></div></div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="in two"><div><h2>Decision log</h2><p class="m">Kept in this browser only.</p><div class="scroll"><table><thead><tr><th>Time</th><th>Risk</th><th>System</th><th>Engineer</th></tr></thead><tbody id="log"></tbody></table></div><div class="row" style="margin-top:14px"><button id="copy">Copy log as CSV</button><button id="undo">Undo last</button></div><p id="lmsg" class="m" aria-live="polite"></p></div>
+<div><h2>Safety checks</h2><p><b>Input check.</b> A missing reading, or one outside the range seen in training, gets no prediction.</p><p><b>Human review.</b> A risk within 0.10 of the alarm level goes to the engineer.</p><p><b>Drift fallback.</b> For a file of 30 or more machines, if any sensor's average moves more than 0.5 standard deviations from training, the system uses the fixed rule instead: tool wear over 200 minutes.</p>
+<h3 style="margin-top:26px">About this model</h3><p id="src"></p></div></div></section>
+<script src="engine.js"></script>
+<script>{
+const $=i=>document.getElementById(i),E=Engine,N=["Air temperature","Process temperature","Rotational speed","Torque","Tool wear"],U=["K","K","rpm","Nm","min"],ID=["air","proc","speed","torque","wear"],ST=[.1,.1,1,.1,1];
+const PRE=[["Overstrained",[300.3,310.6,1237,56.5,203]],["Healthy",[300.1,310.1,1500,41,60]],["Overheating",[298,306.3,1373,50.2,127]],["Uncertain",null],["Broken sensor",[300.1,310.1,1500,150,60]]];
+let M=null,cur=null,tau=.15,rows=null,log=[];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),nt=v=>"NT$"+Math.round(v).toLocaleString("en-US"),two=v=>v.toFixed(2);
+try{const l=JSON.parse(localStorage.getItem("mfm-log"));if(Array.isArray(l))log=l}catch(e){}
+$("sens").innerHTML=N.map((n,i)=>`<div class="sen" id="s${i}"><label for="${ID[i]}">${n}<small></small></label><input type="number" id="${ID[i]}" step="${ST[i]}" value="${PRE[0][1][i]}"><input type="range" id="${ID[i]}-r" aria-label="${n} slider" step="${ST[i]}"></div>`).join("");
+const read=()=>ID.map(i=>$(i).value.trim()===""?NaN:+$(i).value);
+function check(){if(!M)return;const x=read(),bad=x.map((v,i)=>!E.inRange(M,v,i));
+ x.forEach((v,i)=>{const s=$("s"+i);s.classList.toggle("bad",bad[i]);s.querySelector("small").textContent=(Number.isNaN(v)?"Missing. ":bad[i]?"Out of range. ":"")+`${+M.low[i].toFixed(1)} to ${+M.high[i].toFixed(1)} ${U[i]}`;if(!Number.isNaN(v))$(ID[i]+"-r").value=v});
+ cur=E.decide(M,x,tau);const p=cur.p;$("pv").textContent=p===null?"–":two(p);$("dec").textContent=cur.d;$("ptr").style.display=p===null?"none":"";
+ const rule=x[4]>200?"The old fixed rule would also raise an alarm.":"The old fixed rule would stay silent.";
+ if(p===null){$("why").textContent="No prediction from bad data. Check: "+N.filter((_,i)=>bad[i]).join(", ")+".";$("shap").innerHTML="<p>No explanation without a prediction.</p>";return}
+ $("ptr").style.left=p*100+"%";const s=E.shap(M,x),mx=Math.max(...s.map(Math.abs),.01),o=[0,1,2,3,4].sort((a,b)=>Math.abs(s[b])-Math.abs(s[a]));
+ const up=[0,1,2,3,4].filter(i=>s[i]>.005).sort((a,b)=>s[b]-s[a]);
+ cur.main=cur.d==="Normal"||!up.length?"":N[up[0]];
+ $("why").textContent=(cur.main?"Check first: "+up.slice(0,2).map(i=>N[i].toLowerCase()).join(", then ")+". ":"")+(x[4]>200&&cur.d==="Normal"?"The old fixed rule would raise an alarm.":rule);
+ $("shap").innerHTML=o.map(i=>{const w=Math.abs(s[i])/mx*50;return`<div class="sh"><span>${N[i].replace(" temperature"," temp").replace("Rotational s","S")}</span><div><i style="width:${w}%;${s[i]>0?"left:50%;background:var(--or)":"right:50%;background:var(--ink)"}"></i></div><b>${(s[i]<0?"−":"+")+two(Math.abs(s[i]))}</b></div>`}).join("")}
+function zones(){const a=Math.max(0,tau-.1),b=Math.min(1,tau+.1);$("zones").innerHTML=`<i style="width:${a*100}%"></i><i style="width:${(b-a)*100}%;background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 7px)"></i><i style="flex:1;background:var(--ink)"></i>`;
+ $("lab").innerHTML=`<span style="left:0">${a>.12?"Normal":""}</span><span style="left:${Math.min(88,Math.max(12,tau*100))}%">Review</span><span style="left:${Math.min(94,(b+1)*50)}%">${b<.85?"Alarm":""}</span><span style="left:100%">1.0</span>`}
+function costs(){if(!M)return;const a=+$("cfn").value||0,b=+$("cfp").value||0,c=E.curve(M.val,a,b),mx=Math.max(...c.map(v=>v.c),1),lo=c.reduce((q,v)=>v.c<q.c?v:q),me=c.reduce((q,v)=>Math.abs(v.t-tau)<Math.abs(q.t-tau)?v:q);
+ $("bars").innerHTML=c.map(v=>`<i class="${v===me?"c":v===lo?"lo":""}" style="height:${Math.max(1,v.c/mx*100)}%"></i>`).join("");$("bars").setAttribute("aria-label",`Cost by alarm level. In use ${two(me.t)}: ${nt(me.c)}. Cheapest ${two(lo.t)}: ${nt(lo.c)}.`);
+ $("cmsg").textContent=`At ${two(me.t)}: ${me.fn} missed, ${me.fp} false alarms, ${nt(me.c)}. `+(lo===me?"This is the cheapest level.":`Cheapest is ${two(lo.t)} at ${nt(lo.c)}.`);return lo.t}
+function setTau(t){tau=Math.round(t*100)/100;$("tau").value=tau;$("tv").textContent=two(tau);zones();check();costs();batch()}
+function batch(){if(!M||!rows)return;const r=rows.x.map((x,i)=>({id:rows.id[i],x,y:rows.y?rows.y[i]:null,...E.decide(M,x,tau)})),ok=r.filter(v=>v.p!==null),dr=ok.length>=30?E.drift(M,ok.map(v=>v.x)):[];
+ if(dr.length)ok.forEach(v=>v.d=v.x[4]>200?"Alarm":"Normal");
+ $("bmsg").textContent=`${rows.name}: `+(ok.length<30?"too few valid machines for a drift check.":dr.length?`drift in ${dr.map(i=>N[i].toLowerCase()).join(", ")}. Using the fixed rule.`:"no drift. Using the AI.");
+ const n=d=>r.filter(v=>v.d===d).length,F=[[n("Alarm"),"alarms","o"],[n("Engineer review"),"for engineer review"],[n("Normal"),"normal"],[n("Check sensor"),"sensor problems"]];
+ if(rows.y){const al=v=>dr.length?v.x[4]>200:v.p>=tau,f=ok.filter(v=>v.y),c=f.filter(al).length,fp=ok.filter(v=>!v.y&&al(v)).length;F.push([`${c} of ${f.length}`,"real failures at or above the alarm level"],[fp,"false alarms"],[nt((f.length-c)*(+$("cfn").value||0)+fp*(+$("cfp").value||0)),"cost of mistakes"])}
+ $("bfig").innerHTML=F.map(f=>`<div class="${f[2]||""}"><b style="${String(f[0]).length>7?"font-size:26px;line-height:1.7":""}">${f[0]}</b><span>${f[1]}</span></div>`).join("");
+ const rank={"Check sensor":2};r.sort((a,b)=>(b.p??rank[b.d])-(a.p??rank[a.d]));batch.r=r;
+ $("btab").innerHTML=r.slice(0,100).map((v,i)=>`<tr><td>${esc(v.id)}</td><td>${v.p===null?"–":two(v.p)}</td><td>${v.d}</td><td><button data-i="${i}" aria-label="Open machine ${esc(v.id)}">Open</button></td></tr>`).join("");$("bmore").textContent=r.length>100?`Showing the 100 highest risks of ${r.length.toLocaleString("en-US")}.`:""}
+function load(t,name){try{const r=E.parse(t);rows={...r,name};if(M)batch()}catch(e){$("bmsg").textContent=name+": "+e.message}}
+function put(x){x.forEach((v,i)=>$(ID[i]).value=Number.isNaN(v)?"":v);check()}
+function draw(){$("log").innerHTML=log.length?log.slice().reverse().map(l=>`<tr><td>${esc(l.t)}</td><td>${esc(l.p)}</td><td>${esc(l.s)}</td><td>${esc(l.e)}</td></tr>`).join(""):'<tr><td colspan="4">No decisions yet. Check a machine, then choose Inspect or Keep running.</td></tr>';try{localStorage.setItem("mfm-log",JSON.stringify(log))}catch(e){}}
+ID.forEach(i=>{$(i).addEventListener("input",check);$(i+"-r").addEventListener("input",e=>{$(i).value=e.target.value;check()})});
+$("pre").insertAdjacentHTML("beforeend",PRE.map((p,i)=>`<button data-i="${i}">${p[0]}</button>`).join(""));
+$("pre").addEventListener("click",e=>{const b=e.target.closest("button");if(b&&PRE[b.dataset.i][1])put(PRE[b.dataset.i][1])});
+document.querySelectorAll("[data-d]").forEach(b=>b.addEventListener("click",()=>{if(!cur)return;const x=read();log.push({t:new Date().toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}),p:cur.p===null?"–":two(cur.p),s:cur.d,e:b.dataset.d,x});draw();$("saved").textContent=`Logged: ${b.dataset.d.toLowerCase()}.`}));
+$("undo").addEventListener("click",()=>{$("lmsg").textContent=log.pop()?"Last entry removed.":"The log is empty.";draw()});
+$("copy").addEventListener("click",async()=>{const q=v=>`"${String(v??"").replace(/"/g,'""')}"`,t=[["time","risk","system","engineer",...ID].join(",")].concat(log.map(l=>[l.t,l.p,l.s,l.e,...(l.x||[])].map(q).join(","))).join("\n");try{await navigator.clipboard.writeText(t);$("lmsg").textContent="Copied. Paste it into a spreadsheet."}catch(e){$("lmsg").textContent="The browser blocked copying."}});
+$("tau").addEventListener("input",e=>setTau(+e.target.value));$("proj").addEventListener("click",()=>setTau(.15));$("best").addEventListener("click",()=>setTau(costs()??tau));["cfn","cfp"].forEach(i=>$(i).addEventListener("input",()=>{costs();batch()}));
+$("file").addEventListener("change",async e=>{const f=e.target.files[0];if(f)load(await f.text(),f.name);e.target.value=""});
+const sample=()=>fetch("sample.csv").then(r=>r.text()).then(t=>load(t,"Sample (simulated)")).catch(()=>{$("bmsg").textContent="The sample could not load."});
+$("samp").addEventListener("click",sample);$("btab").addEventListener("click",e=>{const b=e.target.closest("button");if(b){put(batch.r[b.dataset.i].x);scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"})}});
+draw();zones();
+(async()=>{try{const r=await fetch("model.json");if(!r.ok)throw 0;const rd=r.body.getReader(),dc=new TextDecoder();let s="",n=0;for(;;){const{done,value}=await rd.read();if(done)break;n+=value.length;s+=dc.decode(value,{stream:true});$("dec").textContent=`Loading model, ${(n/1e6).toFixed(1)} MB`}
+ M=E.build(JSON.parse(s));
+ ID.forEach((d,i)=>{const pad=(M.high[i]-M.low[i])*.08,e=$(d+"-r");e.min=Math.max(0,Math.floor(M.low[i]-pad));e.max=Math.ceil(M.high[i]+pad)});
+ $("src").textContent=(M.src==="real"?"Trained on the AI4I 2020 dataset with the project's settings":"Demo model: trained on 10,000 simulated machines that follow the published AI4I 2020 failure rules, not on the original file. Its numbers differ from the project's reported results. It uses the project's settings")+": Random Forest, 300 trees, balanced class weights, 70/15/15 split, seed 42.";
+ if(M.src==="real")$("tag").textContent="Trained on AI4I 2020, a synthetic public dataset. Test on real factory data before relying on it.";
+ await sample();setTau(+$("tau").value);const u=rows&&rows.x.find(x=>E.decide(M,x,.15).d==="Engineer review");PRE[3][1]=u||[299,308.4,1375,50,110]}catch(e){$("dec").textContent="Model did not load";$("why").textContent="Check the connection and reload the page."}})();
+}</script><script type="module">const h=self.claude?.hot;const F=["air","proc","speed","torque","wear","cfn","cfp","tau"];h?.snapshot?.(()=>Object.fromEntries(F.map(i=>[i,document.getElementById(i).value])));h?.ready?.(d=>{for(const i of F)if(d&&d[i]!=null){const e=document.getElementById(i);e.value=d[i];e.dispatchEvent(new Event("input",{bubbles:true}))}})</script></body></html>
